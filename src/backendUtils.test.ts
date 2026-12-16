@@ -6,7 +6,7 @@ import assert from 'node:assert';
 import winston from 'winston';
 import {READERS} from '@natlibfi/fixura';
 import generateTests from '@natlibfi/fixugen';
-import type {FixugenTestConfig} from '@natlibfi/fixugen';
+import type {CallbackArgs} from '@natlibfi/fixugen';
 //import createDebugLogger from 'debug';
 import {
   readEnvironmentVariable,
@@ -130,10 +130,10 @@ describe('utils', () => {
     });
   });
 
-  function captureTransport(chunks: string[]): winston.transports.Stream {
+  function captureTransport(chunks: string[]): InstanceType<typeof winston.transports.Stream> {
     return new winston.transports.Stream({
       stream: new Writable({
-        write(chunk, encoding, callback) {
+        write(chunk, _encoding, callback) {
           chunks.push(chunk.toString());
           callback();
         }
@@ -369,7 +369,7 @@ generateTests({
   }
 });
 
-function callback(testConf: FixugenTestConfig) {
+function callback(testConf: CallbackArgs) {
   const {testType} = testConf;
   if (testType === 'joinObjects') {
     return testJoinObjects(testConf);
@@ -378,12 +378,14 @@ function callback(testConf: FixugenTestConfig) {
   throw new Error('Test type not set!');
 }
 
-function testJoinObjects({getFixture, arrayOfKeysWanted = []}: FixugenTestConfig) {
-  const originalObj = getFixture('originalObj.json');
-  const objectToBeJoined = undefineValues(getFixture('ojectToBeJoined.json'));
-  const resultObject = getFixture('resultObject.json');
+function testJoinObjects({getFixture, arrayOfKeysWanted = []}: CallbackArgs) {
+  // fixura's generic types resolve to the default TEXT reader, but these fixtures are JSON
+  const json = (name: string) => getFixture(name) as unknown as Record<string, unknown>;
+  const originalObj = json('originalObj.json');
+  const objectToBeJoined = undefineValues(json('ojectToBeJoined.json'));
+  const resultObject = json('resultObject.json');
 
-  joinObjects(originalObj, objectToBeJoined, arrayOfKeysWanted);
+  joinObjects(originalObj, objectToBeJoined, arrayOfKeysWanted as string[]);
   assert.deepEqual(originalObj, resultObject);
 
   function undefineValues(obj: Record<string, unknown>): Record<string, unknown> {
