@@ -41,11 +41,16 @@ export function createLogger(options = {}) {
 function createLoggerOptions() {
   const logLevel = process.env['LOG_LEVEL'] || 'info';
   const debuggingEnabled = logLevel === 'debug';
-  const timestamp = winston.format(info => ({...info, timestamp: moment().format()}));
 
   return {
-    // @ts-expect-error format message is wrong type but works
-    format: winston.format.combine(timestamp(), winston.format.printf(formatMessage)),
+    // Winston stores the message of a logged Error non-enumerable, so a
+    // spread-based transform ({...info}) would silently drop it. Use the
+    // built-in timestamp, which mutates `info` in place and preserves it.
+    format: winston.format.combine(
+      winston.format.timestamp({ format: () => moment().format() }),
+      // @ts-expect-error format message is wrong type but works
+      winston.format.printf(formatMessage)
+    ),
     transports: [
       new winston.transports.Console({
         level: logLevel,

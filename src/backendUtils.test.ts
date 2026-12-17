@@ -1,10 +1,12 @@
 import fs from 'fs';
 import path from 'path';
+import {Writable} from 'node:stream';
 import {describe, it, afterEach, mock} from 'node:test';
 import assert from 'node:assert';
+import winston from 'winston';
 import {READERS} from '@natlibfi/fixura';
 import generateTests from '@natlibfi/fixugen';
-import type {FixugenTestConfig} from '@natlibfi/fixugen';
+import type {CallbackArgs} from '@natlibfi/fixugen';
 //import createDebugLogger from 'debug';
 import {
   readEnvironmentVariable,
@@ -80,6 +82,27 @@ describe('utils', () => {
     });
   });
 
+  describe('createLogger', () => {
+    it('Should log the message of an Error object, not undefined', () => {
+      const chunks = [] as string[];
+      const logger = createLogger({transports: [captureTransport(chunks)]});
+
+      logger.error(new Error('some message'));
+
+      assert.match(chunks.join(''), /some message/u);
+      assert.doesNotMatch(chunks.join(''), /undefined/u);
+    });
+
+    it('Should log the timestamp, level and message in the expected order', () => {
+      const chunks = [] as string[];
+      const logger = createLogger({transports: [captureTransport(chunks)]});
+
+      logger.info('hello');
+
+      assert.match(chunks.join('').trim(), /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} - info: hello$/u);
+    });
+  });
+
   describe('createExpressLogger', () => {
     it('Should be a function when called without arguments', () => {
       assert.equal(typeof createExpressLogger(), 'function');
@@ -92,7 +115,31 @@ describe('utils', () => {
     it('Should accept a custom msg option (as in melinda-backend-commons)', () => {
       assert.equal(typeof createExpressLogger({msg: '{{req.ip}} {{req.user.id}} HTTP {{req.method}} {{req.path}} - {{res.statusCode}} {{res.responseTime}}ms'}), 'function');
     });
+
+    it('Should log a request line when the response ends', () => {
+      const chunks = [] as string[];
+      const middleware = createExpressLogger({transports: [captureTransport(chunks)]});
+
+      const req = {ip: '127.0.0.1', method: 'GET', path: '/foo', url: '/foo'};
+      const res = {statusCode: 200, end: () => undefined};
+      middleware(req, res, () => undefined);
+      res.end();
+
+      const output = chunks.join('').trim();
+      assert.match(output, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2} - info: 127\.0\.0\.1 HTTP GET \/foo - 200 \d+ms$/u);
+    });
   });
+
+  function captureTransport(chunks: string[]): InstanceType<typeof winston.transports.Stream> {
+    return new winston.transports.Stream({
+      stream: new Writable({
+        write(chunk, _encoding, callback) {
+          chunks.push(chunk.toString());
+          callback();
+        }
+      })
+    });
+  }
 
   describe('encryptString', () => {
     it('Should encrypt the string', () => {
@@ -322,7 +369,7 @@ generateTests({
   }
 });
 
-function callback(testConf: FixugenTestConfig) {
+function callback(testConf: CallbackArgs) {
   const {testType} = testConf;
   if (testType === 'joinObjects') {
     return testJoinObjects(testConf);
@@ -331,12 +378,14 @@ function callback(testConf: FixugenTestConfig) {
   throw new Error('Test type not set!');
 }
 
-function testJoinObjects({getFixture, arrayOfKeysWanted = []}: FixugenTestConfig) {
-  const originalObj = getFixture('originalObj.json');
-  const objectToBeJoined = undefineValues(getFixture('ojectToBeJoined.json'));
-  const resultObject = getFixture('resultObject.json');
+function testJoinObjects({getFixture, arrayOfKeysWanted = []}: CallbackArgs) {
+  // fixura's generic types resolve to the default TEXT reader, but these fixtures are JSON
+  const json = (name: string) => getFixture(name) as unknown as Record<string, unknown>;
+  const originalObj = json('originalObj.json');
+  const objectToBeJoined = undefineValues(json('ojectToBeJoined.json'));
+  const resultObject = json('resultObject.json');
 
-  joinObjects(originalObj, objectToBeJoined, arrayOfKeysWanted);
+  joinObjects(originalObj, objectToBeJoined, arrayOfKeysWanted as string[]);
   assert.deepEqual(originalObj, resultObject);
 
   function undefineValues(obj: Record<string, unknown>): Record<string, unknown> {
